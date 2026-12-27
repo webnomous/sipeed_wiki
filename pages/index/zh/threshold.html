@@ -54,18 +54,27 @@
         // let imageCanvas = document.getElementById("imageCanvas");
         let inputElement = document.getElementById("fileInput");
         let outputElement = document.getElementById("imageDest");
-        let uploadURL = null;
-        function setImageSource(source) {
-          if (uploadURL) URL.revokeObjectURL(uploadURL);
-          uploadURL = null;
-          imgElement.src = source;
-        }
-        inputElement.addEventListener("change", (e) => {
+        // Decode a still frame before display. Never assign an uploaded file directly as a URL.
+        let imageRevision = 0;
+        inputElement.addEventListener("change", async (e) => {
           const file = e.target.files[0];
           if (!file || !/^image\/(?:jpeg|png|gif|bmp|webp|avif)$/i.test(file.type)) return;
-          const source = URL.createObjectURL(file);
-          setImageSource(source);
-          uploadURL = source;
+          const revision = ++imageRevision;
+          let bitmap;
+          try {
+            bitmap = await createImageBitmap(file);
+            if (revision !== imageRevision) return;
+            const canvas = document.createElement("canvas");
+            canvas.width = bitmap.width;
+            canvas.height = bitmap.height;
+            canvas.getContext("2d").drawImage(bitmap, 0, 0);
+            const frame = canvas.toDataURL("image/png");
+            if (frame.startsWith("data:image/png;base64,")) imgElement.src = frame;
+          } catch {
+            // Keep the previous frame if the browser cannot decode this image.
+          } finally {
+            if (bitmap) bitmap.close();
+          }
         }, false);
         // imgElement.onload = function () {
         //   var ctx = imageCanvas.getContext("2d");
@@ -113,11 +122,13 @@
             return;
           }
           if (stream.protocol !== "http:" && stream.protocol !== "https:") return;
-          setImageSource(stream.href);
+          imageRevision++;
+          imgElement.src = stream.href;
           imgSrcType = 2;
         });
         $('#set_default_url').click(function(){
-          setImageSource(imgElement.getAttribute("default-src"));
+          imageRevision++;
+          imgElement.src = "demo_color.jpg";
         });
       </script>
     </canvas>
