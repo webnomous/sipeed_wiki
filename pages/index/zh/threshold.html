@@ -54,9 +54,27 @@
         // let imageCanvas = document.getElementById("imageCanvas");
         let inputElement = document.getElementById("fileInput");
         let outputElement = document.getElementById("imageDest");
-        inputElement.addEventListener("change", (e) => {
-          imgElement.src = URL.createObjectURL(e.target.files[0]);
-          imgElement.crossOrigin = '';
+        // Decode a still frame before display. Never assign an uploaded file directly as a URL.
+        let imageRevision = 0;
+        inputElement.addEventListener("change", async (e) => {
+          const file = e.target.files[0];
+          if (!file || !/^image\/(?:jpeg|png|gif|bmp|webp|avif)$/i.test(file.type)) return;
+          const revision = ++imageRevision;
+          let bitmap;
+          try {
+            bitmap = await createImageBitmap(file);
+            if (revision !== imageRevision) return;
+            const canvas = document.createElement("canvas");
+            canvas.width = bitmap.width;
+            canvas.height = bitmap.height;
+            canvas.getContext("2d").drawImage(bitmap, 0, 0);
+            const frame = canvas.toDataURL("image/png");
+            if (frame.startsWith("data:image/png;base64,")) imgElement.src = frame;
+          } catch {
+            // Keep the previous frame if the browser cannot decode this image.
+          } finally {
+            if (bitmap) bitmap.close();
+          }
         }, false);
         // imgElement.onload = function () {
         //   var ctx = imageCanvas.getContext("2d");
@@ -95,12 +113,22 @@
           }
         }
         $('#set_mjpg_url').click(function(){
-          let mjpeg_url = $('#mjpg_url').val();
-          imgElement.src = mjpeg_url;
+          const address = document.getElementById("mjpg_url").value.trim();
+          if (!address) return;
+          let stream;
+          try {
+            stream = new URL(address, document.baseURI);
+          } catch (error) {
+            return;
+          }
+          if (stream.protocol !== "http:" && stream.protocol !== "https:") return;
+          imageRevision++;
+          imgElement.src = stream.href;
           imgSrcType = 2;
         });
         $('#set_default_url').click(function(){
-          $('#imageSrc').attr('src', $('#imageSrc').attr('default-src'));
+          imageRevision++;
+          imgElement.src = "demo_color.jpg";
         });
       </script>
     </canvas>
