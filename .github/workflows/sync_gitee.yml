@@ -18,6 +18,9 @@ on:
 
 
 # A workflow run is made up of one or more jobs that can run sequentially or in parallel
+permissions:
+  contents: read
+
 jobs:
   # This workflow contains a single job called "build"
   sync_gitee:
@@ -31,21 +34,25 @@ jobs:
     steps:
       # Checks-out your repository under $GITHUB_WORKSPACE, so your job can access it
       - name: checkout code from github
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       # Runs a set of commands using the runners shell
       - name: sync shell cmd
+        env:
+          GITEE_KEY: ${{ secrets.GITEE_SYNC_ACCESSS_KEY }}
         run: |
-          GITEE_GIT_ADDR="git@gitee.com:Sipeed/sipeed_wiki.git"
-          SSHPATH="$HOME/.ssh"
-          rm -rf "$SSHPATH"
-          mkdir -p "$SSHPATH"
-          echo "${{ secrets.GITEE_SYNC_ACCESSS_KEY }}" > "$SSHPATH/id_rsa"
-          chmod 600 "$SSHPATH/id_rsa"
-          sudo sh -c "echo StrictHostKeyChecking no >>/etc/ssh/ssh_config"
-          git remote add upstream $GITEE_GIT_ADDR
+          set -euo pipefail
+          key_dir=$(mktemp -d)
+          trap 'rm -rf -- "$key_dir"' EXIT
+          umask 077
+          printf '%s\n' "$GITEE_KEY" > "$key_dir/id_rsa"
+          unset GITEE_KEY
+          # Trust first use for this sync only. Keep the runner's SSH policy intact.
+          export GIT_SSH_COMMAND="ssh -o IdentitiesOnly=yes -i '$key_dir/id_rsa' -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile='$key_dir/known_hosts'"
+          git remote add upstream git@gitee.com:Sipeed/sipeed_wiki.git
           # Fetch gitee's current main first so push can negotiate a common base.
           # If main was force-pushed on GitHub, gitee's tip is not in our clone and
           # push would otherwise upload the whole repo (~1 GB) and time out.
