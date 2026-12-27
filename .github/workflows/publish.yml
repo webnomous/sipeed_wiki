@@ -15,7 +15,7 @@ on:
   repository_dispatch:
     types: [update_maixpy_doc, update_maixcdk_doc]
 
-permissions: write-all
+permissions: {}
 
 # A workflow run is made up of one or more jobs that can run sequentially or in parallel
 jobs:
@@ -23,6 +23,9 @@ jobs:
   build:
     # Only run job for specific repository
     if: github.repository == 'sipeed/sipeed_wiki'
+    permissions:
+      contents: write # push the generated gh-pages branch
+      id-token: write # short-lived Alibaba Cloud credentials
     # The type of runner that the job will run on
     runs-on: ubuntu-latest
     strategy:
@@ -32,11 +35,12 @@ jobs:
     # Steps represent a sequence of tasks that will be executed as part of the job
     steps:
       # Checks-out your repository under $GITHUB_WORKSPACE, so your job can access it
-      - uses: actions/checkout@v2
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
 
       # Runs a set of commands using the runners shell
-      - name: build doc and push to github pages
-        id: build
+      - name: build documentation for GitHub Pages
         run: |
           git fetch --unshallow # fetch all history
           pip3 install setuptools
@@ -60,8 +64,6 @@ jobs:
           mv MaixCDK/maixcdk $out_dir
           rm -rf MaixCDK
           mv $out_dir ../
-          remote_addr=`git remote get-url --push origin`
-          remote_addr=`echo $remote_addr|  awk -F'://' '{print $2}'`
           user_name=`git log -1 --pretty=format:'%an'`
           user_email=`git log -1 --pretty=format:'%ae'`
           echo "== checkout gh-pages branch =="
@@ -76,17 +78,24 @@ jobs:
           echo "WIKI_OLD_DIR=$old_out_dir" >> "$GITHUB_ENV"
           echo "WIKI_NEW_DIR=`pwd`" >> "$GITHUB_ENV"
           git init
-          git config user.name ${user_name}
-          git config user.email ${user_email}
-          remote_addr="https://Neutree:${{ secrets.GITHUB_TOKEN }}@${remote_addr}"
+          git config user.name "${user_name}"
+          git config user.email "${user_email}"
           echo "-- user ${user_name}"
-          echo "-- remote addr: ${remote_addr}"
-          git remote add origin "${remote_addr}"
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
           git add -A
           git commit -m "rebuild website ad $GITHUB_REF"
-          echo "== push to gh-pages branch now"
-          git push origin HEAD:gh-pages --force
-          echo "== push complete =="
+
+      - name: Push the generated site to GitHub Pages
+        id: build
+        env:
+          PAGES_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd "$WIKI_NEW_DIR"
+          # Keep the token out of both the remote URL and the build environment.
+          git -c credential.helper= \
+            -c 'credential.https://github.com.helper=!f() { if [ "$1" = get ]; then printf "username=x-access-token\npassword=%s\n" "$PAGES_TOKEN"; fi; }; f' \
+            push origin HEAD:gh-pages --force
 
       # Same build goes to the Qiniu bucket (the wiki.sipeed.com CDN origin).
       # Runs before the CDN refresh so refreshed URLs fetch new content.
@@ -132,7 +141,7 @@ jobs:
       - name: configure Alibaba Cloud credentials (OIDC)
         id: aliyun
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        uses: aliyun/configure-aliyun-credentials-action@v1.1.0
+        uses: aliyun/configure-aliyun-credentials-action@1e5248c8d5d93a8781ac344a68e19a43341e79e6 # v1.1.0
         with:
           role-to-assume: ${{ vars.ALIYUN_ROLE_ARN }}
           oidc-provider-arn: ${{ vars.ALIYUN_OIDC_PROVIDER_ARN }}
@@ -164,13 +173,3 @@ jobs:
           else
             echo "WARN: cannot read refresh script from $GITHUB_SHA (continuing)."
           fi
-
-
-#           SSHPATH="$HOME/.ssh"
-#           rm -rf "$SSHPATH"
-#           mkdir -p "$SSHPATH"
-#           echo "${{ secrets.ACCESS_KEY }}" > "$SSHPATH/id_rsa"
-#           chmod 600 "$SSHPATH/id_rsa"
-#           sudo sh -c "echo StrictHostKeyChecking no >>/etc/ssh/ssh_config"
-#           git push origin HEAD:gh-pages --force
-
