@@ -54,9 +54,18 @@
         // let imageCanvas = document.getElementById("imageCanvas");
         let inputElement = document.getElementById("fileInput");
         let outputElement = document.getElementById("imageDest");
+        let uploadURL = null;
+        function setImageSource(source) {
+          if (uploadURL) URL.revokeObjectURL(uploadURL);
+          uploadURL = null;
+          imgElement.src = source;
+        }
         inputElement.addEventListener("change", (e) => {
-          imgElement.src = URL.createObjectURL(e.target.files[0]);
-          imgElement.crossOrigin = '';
+          const file = e.target.files[0];
+          if (!file || !/^image\/(?:jpeg|png|gif|bmp|webp|avif)$/i.test(file.type)) return;
+          const source = URL.createObjectURL(file);
+          setImageSource(source);
+          uploadURL = source;
         }, false);
         // imgElement.onload = function () {
         //   var ctx = imageCanvas.getContext("2d");
@@ -95,12 +104,20 @@
           }
         }
         $('#set_mjpg_url').click(function(){
-          let mjpeg_url = $('#mjpg_url').val();
-          imgElement.src = mjpeg_url;
+          const address = document.getElementById("mjpg_url").value.trim();
+          if (!address) return;
+          let stream;
+          try {
+            stream = new URL(address, document.baseURI);
+          } catch (error) {
+            return;
+          }
+          if (stream.protocol !== "http:" && stream.protocol !== "https:") return;
+          setImageSource(stream.href);
           imgSrcType = 2;
         });
         $('#set_default_url').click(function(){
-          $('#imageSrc').attr('src', $('#imageSrc').attr('default-src'));
+          setImageSource(imgElement.getAttribute("default-src"));
         });
       </script>
     </canvas>

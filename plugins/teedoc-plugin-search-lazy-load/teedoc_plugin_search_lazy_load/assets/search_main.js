@@ -51,11 +51,11 @@ $(document).ready(function(){
     }
     function showLoading(){
         clearSearchResult();
-        $("#search_result_content").append('<div class="search_loading_hint">'+ loading_hint +'</div>');
+        $("#search_result_content").append($("<div>").addClass("search_loading_hint").text(loading_hint));
     }
     function showDownloadError(url){
         clearSearchResult();
-        $("#search_result_content").append('<div class="search_download_err_hint">'+ download_err_hint + ': '+ url +'</div>');
+        $("#search_result_content").append($("<div>").addClass("search_download_err_hint").text(download_err_hint + ': ' + url));
     }
     function loadSearchContent(){
         if(search_load_promise){
@@ -138,17 +138,17 @@ $(document).ready(function(){
         });
         return search_load_promise;
     }
-    var input_hint = $("#search_input_hint").html();
-    var loading_hint = $("#search_loading_hint").html();
-    var download_err_hint = $("#search_download_err_hint").html();
-    var other_docs_result_hint = $("#search_other_docs_result_hint").html();
-    var curr_doc_result_hint = $("#search_curr_doc_result_hint").html();
+    var input_hint = $("#search_input_hint").text();
+    var loading_hint = $("#search_loading_hint").text();
+    var download_err_hint = $("#search_download_err_hint").text();
+    var other_docs_result_hint = $("#search_other_docs_result_hint").text();
+    var curr_doc_result_hint = $("#search_curr_doc_result_hint").text();
     $("body").append('<div id="search_wrapper">\
         <div>\
             <div id="search_content">\
                 <div id="search_title">\
                     <div>\
-                        <input id="search_input" placeholder="'+ input_hint +'"/>\
+                        <input id="search_input"/>\
                     </div>\
                 </div>\
                 <div id="search_result">\
@@ -157,6 +157,7 @@ $(document).ready(function(){
                 </div>\
             </div>\
         </div><a class="close"></a></div>');
+    $("#search_input").attr("placeholder", input_hint);
     $("#search").bind("click", function(e){
         $("body").css("overflow-y", "hidden");
         $("#search_wrapper").show();
@@ -191,8 +192,8 @@ $(document).ready(function(){
             loadSearchContent();
             return;
         }
-        $("#search_result_content").append('<ul id="search_curr_result"><div class="hint">'+ curr_doc_result_hint +'</div></ul>');
-        $("#search_result_content").append('<ul id="search_others_result"><div class="hint">'+ other_docs_result_hint +'</div></ul>');
+        $("#search_result_content").append($('<ul id="search_curr_result">').append($("<div>").addClass("hint").text(curr_doc_result_hint)));
+        $("#search_result_content").append($('<ul id="search_others_result">').append($("<div>").addClass("hint").text(other_docs_result_hint)));
         $("#search_curr_result > .hint").addClass("searching");
         search_doc(search_content["curr"], "#search_curr_result");
         var doc_id = 0;
@@ -216,7 +217,7 @@ $(document).ready(function(){
                 }
                 var keywords = search_keywords.split(/\s+/);
                 var find = false;
-                var find_strs = "";
+                var find_strs = [];
                 for(var i in keywords){
                     var keyword = keywords[i];
                     if(content["title"] && content["title"].indexOf(keyword) >= 0){
@@ -230,13 +231,28 @@ $(document).ready(function(){
                     }
                 }
                 if(find){
+                    var result_url;
+                    try {
+                        result_url = new URL(url, document.baseURI);
+                    } catch (error) {
+                        continue;
+                    }
+                    if(result_url.protocol !== "https:" && result_url.protocol !== "http:" &&
+                       !(result_url.protocol === "file:" && window.location.protocol === "file:")){
+                        continue;
+                    }
                     if(!findFlag){
-                        $("#search_result_name").append('<li result_id="'+ doc_id_str +'" class="pointer">'+ data[1] +'</li>');
-                        $(containerId).append('<div id="'+ doc_id_str + '"><div class="hint">'+data[1]+'</div></div>');
+                        $("#search_result_name").append($("<li>").attr("result_id", doc_id_str).addClass("pointer").text(data[1]));
+                        $(containerId).append($("<div>").attr("id", doc_id_str).append($("<div>").addClass("hint").text(data[1])));
                         findFlag = true;
                     }
-                    $("#"+doc_id_str).append('<li><a href="'+ url + '?highlight=' + search_keywords + '"><h1>'+ (content["title"]?content["title"]:url) +
-                            '</h1><div>' + find_strs + '</div></a></li>');
+                    // The index contains plain text. Only the highlighter creates markup.
+                    var preview = document.createElement("div");
+                    find_strs.forEach(function(node){ preview.appendChild(node); });
+                    result_url.searchParams.set("highlight", search_keywords);
+                    var link = $("<a>").attr("href", result_url.href)
+                        .append($("<h1>").text(content["title"] || url), preview);
+                    $("#"+doc_id_str).append($("<li>").append(link));
                 }
             }
         }
@@ -279,7 +295,7 @@ function addSearchResultClickListener(){
 }
 
 function highlightKeywords(){
-    var highlight_keywords = getQueryVariable("highlight");
+    var highlight_keywords = new URLSearchParams(window.location.search).get("highlight");
     if(highlight_keywords){
         // add search result btn
         var html = document.getElementsByTagName("html")[0];
@@ -302,8 +318,7 @@ function highlightKeywords(){
             '<div id="remove_search"><span class="icon"></span></div>' +
             '<div class="next"><span>' + next_name +'</span><span class="icon"></span></div>' + 
             '</div>');
-        var highlight_keywords = decodeURI(highlight_keywords);
-        highlight_keywords = highlight_keywords.split(" ");
+        highlight_keywords = highlight_keywords.split(/\s+/).filter(Boolean);
         for(var i=0; i<highlight_keywords.length; ++i){
             console.log(highlight_keywords[i]);
             $('#content_body').highlight(highlight_keywords[i]);
@@ -362,7 +377,7 @@ function getQueryVariable(variable)
 }
 function search(keywords, content, show_length = 15){
     if(keywords.length <= 0){
-        return "";
+        return [];
     }
     function _search(keywords, content, idx_rel = 0){
         var idxs = [];
@@ -374,14 +389,14 @@ function search(keywords, content, show_length = 15){
                     "idx": idx + idx_rel,
                     "len": keyword.length
                 });
-                _idxs = _search([keyword], content.substr(idx + keyword.length), idx_rel + idx + keyword.length);
+                var _idxs = _search([keyword], content.substr(idx + keyword.length), idx_rel + idx + keyword.length);
                 idxs = idxs.concat(_idxs);
             }
         }
         return idxs
     }
-    var find_strs = "";
-    idxs = _search(keywords, content);
+    var find_strs = [];
+    var idxs = _search(keywords, content);
     idxs = idxs.sort((a, b)=> a.idx-b.idx);
     var idx_last = -1;
     var len_last = 0;
@@ -389,21 +404,23 @@ function search(keywords, content, show_length = 15){
         var idx = idxs[i]['idx'];
         var len = idxs[i]['len'];
 
-        if(idx_last >= 0 && (idx - idx_last -len_last) < show_length){ // last keyword too close
-            find_strs += content.substr(idx_last + len_last, idx - (idx_last + len_last)) + '<code class="search_highlight">'+ content.substr(idx, len) +'</code>'
+        if(idx_last >= 0 && (idx - idx_last - len_last) < show_length){
+            find_strs.push(document.createTextNode(content.substr(idx_last + len_last, idx - (idx_last + len_last))));
         }else{
-            var start_idx = (idx - show_length < 0) ? 0 : (idx - show_length);
-            find_strs += '...' + content.substr(start_idx,  idx - start_idx) +
-                '<code class="search_highlight">' + content.substr(idx,  len) + 
-                '</code>';
+            var start_idx = Math.max(0, idx - show_length);
+            find_strs.push(document.createTextNode('...' + content.substr(start_idx, idx - start_idx)));
         }
+        var match = document.createElement("code");
+        match.className = "search_highlight";
+        match.textContent = content.substr(idx, len);
+        find_strs.push(match);
         var idx_next = -1;
         if(i < idxs.length -1){
             idx_next = idxs[i + 1]['idx'];
         }
         if(idx_next >= 0 && ((idx_next - idx - len) < show_length) ){ // next keywor too close
         }else{
-            find_strs += content.substr(idx + len,  show_length) + '...';
+            find_strs.push(document.createTextNode(content.substr(idx + len, show_length) + '...'));
         }
         idx_last = idx;
         len_last = len;
